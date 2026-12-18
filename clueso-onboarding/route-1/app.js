@@ -18,7 +18,7 @@
   const fresh = () => ({
     goals: [], first: USER.first, last: USER.last, role: '', avatar: null,
     wsName: `${USER.first}'s Workspace`, wsAvatar: null,
-    survey: true, promo: true, getStarted: true, newOpen: true, sbCollapsed: false,
+    survey: true, promo: true, getStarted: true, onbHidden: false, newOpen: true, sbCollapsed: false,
     editor: null,
     projects: [{ id: 'welcome', name: 'Welcome to Clueso', dur: 72, hue: 0 }],
   });
@@ -377,7 +377,7 @@
   function render() {
     closeModal(true); closeMenu();
     cleanups.forEach(f => f()); cleanups = [];
-    $('.prev-bar')?.remove(); $('.gs-pop')?.remove();
+    $('.prev-bar')?.remove(); $$('.gs-pop').forEach(p => p.remove());
     const r = location.hash.replace(/^#/, '') || '/welcome/goals';
     // No workspace step in this route (e.g. arriving from route 2's): show the profile step instead.
     if (r === '/welcome/workspace') { history.replaceState(null, '', '#/welcome/profile'); return render(); }
@@ -1255,6 +1255,108 @@
   const NAV = [['home', 'Home', 'home'], ['projects', 'Projects', 'folder'], ['agent', 'Agent', 'send'], ['chats', 'Chats', 'sparkle'], '-', ['mcp', 'MCP', 'plug'], '-', ['clueprints', 'Clueprints', 'scan'], '-', ['brand', 'Brand kit', 'palette'], ['analytics', 'Analytics', 'bars'], ['settings', 'Settings', 'sliders']];
   const santaHat = '<svg viewBox="0 0 40 30" aria-hidden="true"><path d="M5 22C8 10 17 3 28 5c5 1 8 6 7 12l-5-3c-3-4-9-4-13 0Z" fill="#d93a3a"/><path d="M28 5c5 1 8 6 7 12" fill="none" stroke="#b02a2a" stroke-width="1.2"/><rect x="2" y="19" width="26" height="7" rx="3.5" fill="#f3f3f3"/><circle cx="35" cy="19" r="4" fill="#f3f3f3"/></svg>';
   const tree = (x, s) => `<path transform="translate(${x} ${120 - 110 * s}) scale(${s})" d="M40 0 58 34H49L68 64H56L78 100H2L24 64H12L31 34H22Z"/><rect x="${x + 36 * s}" y="${120 - 10 * s}" width="${8 * s}" height="${10 * s}"/>`;
+  /* "Onboarding" in the sidebar, like "Get started with Clueso": any onboarding question skipped on the
+     way in (Skip, "I'm just exploring") is listed here and can be answered right in its popover. */
+  const ONB_GOALS = [['demos', 'Product demos'], ['training', 'Training'], ['marketing', 'Marketing'], ['sops', 'SOPs'], ['slides', 'Slide decks'], ['translate', 'Translations'], ['motion', 'Motion graphics'], ['courses', 'Courses']];
+  const ONB_QS = [ // [id, question, answered?]
+    ['goals', 'What brings you to Clueso?', () => S.goals.length > 0],
+    ['name', 'Your name', () => !!S.first.trim()],
+    ['role', 'Your role', () => !!S.role],
+    ['ws', 'Workspace name', () => !!S.wsName.trim()],
+  ];
+  const onbLeft = () => ONB_QS.filter(q => !q[2]());
+  const onbBar = () => `${Math.round((ONB_QS.length - onbLeft().length) / ONB_QS.length * 100)}%`;
+  const onbCard = () => (S.onbHidden || !onbLeft().length) ? '' : `<div class="gs onb">
+              <button class="gs-main" data-act="onb" aria-haspopup="dialog" aria-expanded="false">Onboarding<small data-onb-left>${onbLeft().length} left</small><span class="gs-bar"><i style="width:${onbBar()}"></i></span></button>
+              <button class="ib xs" data-act="onb-x" aria-label="Hide onboarding checklist">${icon('x', 13)}</button>
+            </div>`;
+  const onbAnswer = id => ({
+    goals: `<div class="onb-chips">${ONB_GOALS.map(([g, t]) => `<button type="button" class="onb-chip" data-onb-goal="${g}" aria-pressed="false">${t}</button>`).join('')}</div>
+      <button type="button" class="btn btn-primary sm onb-save" data-onb-save="goals" disabled>Save</button>`,
+    role: `<div class="onb-chips">${ROLES.map(r => `<button type="button" class="onb-chip" data-onb-role="${esc(r)}">${esc(r)}</button>`).join('')}</div>`,
+    name: `<input class="onb-in" data-onb-in="name" placeholder="First name" aria-label="First name" autocomplete="given-name">
+      <button type="button" class="btn btn-primary sm onb-save" data-onb-save="name" disabled>Save</button>`,
+    ws: `<input class="onb-in" data-onb-in="ws" placeholder="e.g. Acme Marketing" aria-label="Workspace name">
+      <button type="button" class="btn btn-primary sm onb-save" data-onb-save="ws" disabled>Save</button>`,
+  })[id];
+  // Count and bar on the sidebar card follow the answers given in the popover.
+  function syncOnbCard() {
+    const n = onbLeft().length, left = $('[data-onb-left]'), bar = $('.onb .gs-bar i');
+    if (left) left.textContent = n ? `${n} left` : 'All done';
+    if (bar) bar.style.width = onbBar();
+  }
+  function toggleOnboarding(anchor) {
+    if ($('.onb-pop')) { $('.onb-pop').remove(); anchor.setAttribute('aria-expanded', 'false'); return; }
+    $$('.gs-pop').forEach(x => x.remove());
+    const p = document.createElement('div');
+    p.className = 'gs-pop onb-pop';
+    p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Onboarding'); p.tabIndex = -1;
+    p.innerHTML = `<h4>Onboarding</h4><p class="onb-sub">You skipped these on the way in. Answer them here and Clueso sets itself up around you.</p>
+      <ul>${onbLeft().map(([id, q]) => `<li data-onb-q="${id}"><button type="button" class="onb-qh" aria-expanded="false"><i></i><span>${q}</span>${chev(13)}</button><div class="onb-a" hidden>${onbAnswer(id)}</div></li>`).join('')}</ul>`;
+    document.body.appendChild(p);
+    anchor.setAttribute('aria-expanded', 'true');
+    const r = anchor.getBoundingClientRect(); // opens upwards from the card and grows upwards as a question opens
+    Object.assign(p.style, { left: r.left + 'px', bottom: Math.max(8, innerHeight - r.top + 10) + 'px' });
+    const close = focus => { p.remove(); anchor.setAttribute('aria-expanded', 'false'); document.removeEventListener('mousedown', off); if (focus) anchor.focus(); };
+    const off = e => { if (!p.contains(e.target) && !anchor.contains(e.target)) close(); };
+    setTimeout(() => document.addEventListener('mousedown', off), 0);
+    cleanups.push(() => document.removeEventListener('mousedown', off));
+    $('.onb-qh', p)?.focus({ preventScroll: true });
+
+    const picked = new Set(); // goals, in the order picked
+    const answered = li => {
+      if (li.classList.contains('done')) return;
+      save(); refreshAvatars(); syncOnbCard();
+      const qh = $('.onb-qh', li);
+      li.classList.add('done'); qh.disabled = true; qh.setAttribute('aria-expanded', 'false');
+      $('i', qh).innerHTML = icon('check', 11); $('.onb-a', li).hidden = true;
+      p.focus({ preventScroll: true });
+      setTimeout(() => { // the answered question folds away
+        li.style.height = li.offsetHeight + 'px'; li.classList.add('gone'); void li.offsetHeight; li.style.height = '0px';
+        setTimeout(() => {
+          li.remove();
+          if (onbLeft().length) { $('.onb-qh', p)?.focus({ preventScroll: true }); return; }
+          p.innerHTML = `<p class="onb-all">${icon('sparkle', 13)}All answered. Clueso is set up for you.</p>`;
+          setTimeout(() => {
+            close();
+            const card = $('.onb'); if (!card) return;
+            card.classList.add('out'); setTimeout(() => { card.remove(); $('.gs-main')?.focus({ preventScroll: true }); }, 300);
+          }, 1400);
+        }, 320);
+      }, 600);
+    };
+    const commit = id => {
+      if (id === 'goals') S.goals = [...picked];
+      if (id === 'name') S.first = $('[data-onb-in="name"]', p).value.trim();
+      if (id === 'ws') { S.wsName = $('[data-onb-in="ws"]', p).value.trim(); const b = $('.ws-btn .t b'); if (b) b.textContent = S.wsName; }
+      answered($(`li[data-onb-q="${id}"]`, p));
+    };
+    p.onclick = e => {
+      const qh = e.target.closest('.onb-qh');
+      if (qh) { // one question open at a time
+        const opening = qh.getAttribute('aria-expanded') !== 'true';
+        $$('li[data-onb-q]', p).forEach(li => { $('.onb-qh', li).setAttribute('aria-expanded', 'false'); $('.onb-a', li).hidden = true; });
+        if (opening) { qh.setAttribute('aria-expanded', 'true'); const a = qh.nextElementSibling; a.hidden = false; $('input, button', a)?.focus({ preventScroll: true }); }
+        return;
+      }
+      const g = e.target.closest('[data-onb-goal]');
+      if (g) {
+        const id = g.dataset.onbGoal;
+        if (picked.has(id)) picked.delete(id); else picked.add(id);
+        g.setAttribute('aria-pressed', picked.has(id)); $('[data-onb-save="goals"]', p).disabled = !picked.size;
+        return;
+      }
+      const role = e.target.closest('[data-onb-role]');
+      if (role) { S.role = role.dataset.onbRole; role.setAttribute('aria-pressed', 'true'); answered(role.closest('li')); return; }
+      const s = e.target.closest('[data-onb-save]');
+      if (s && !s.disabled) commit(s.dataset.onbSave);
+    };
+    p.oninput = e => { const i = e.target.closest('[data-onb-in]'); if (i) $(`[data-onb-save="${i.dataset.onbIn}"]`, p).disabled = !i.value.trim(); };
+    p.onkeydown = e => {
+      if (e.key === 'Escape') { e.stopPropagation(); close(true); }
+      else if (e.key === 'Enter' && e.target.matches('[data-onb-in]') && e.target.value.trim()) commit(e.target.dataset.onbIn);
+    };
+  }
   function renderHome() {
     const projCard = p => `<button class="proj" data-proj="${p.id}">
       <div class="proj-th" style="--h:${p.hue}deg"><img src="${LOGO('mark-neutral-darkbg')}" alt=""><span>${esc(p.name)}</span><em>${fmtTime(p.dur)}</em></div>
@@ -1274,6 +1376,7 @@
             </div>
           </div>
           <div class="sb-bottom">
+            ${onbCard()}
             ${S.getStarted ? `<div class="gs"><button class="gs-main" data-act="gs">Get started with Clueso<span class="gs-bar"><i></i></span></button><button class="ib xs" data-act="gs-x" aria-label="Hide checklist">${icon('x', 13)}</button></div>` : ''}
             <div class="plan"><b>Get more out of Clueso</b><span>You are on the free plan</span><div class="plan-mins"><b>0 mins</b> / 10 mins</div><div class="plan-bar"></div><button class="btn" data-act="upgrade">Upgrade</button></div>
             <button class="ws-btn" data-act="ws">${wsAvatar('', true)}<span class="t"><b>${esc(S.wsName)}</b><small>Free trial</small></span>${icon('chevronsUpDown', 14)}</button>
@@ -1392,6 +1495,8 @@
         case 'whatsnew': toast('Playing “Clueso AI V2”…'); break;
         case 'gs-x': S.getStarted = false; save(); $('.gs').remove(); $('.gs-pop')?.remove(); break;
         case 'gs': toggleChecklist(el); break;
+        case 'onb': toggleOnboarding(el); break;
+        case 'onb-x': S.onbHidden = true; save(); $('.onb').remove(); $('.onb-pop')?.remove(); break;
         case 'sv-dismiss': case 'sv-done': {
           const n = $$('.survey input:checked').length;
           S.survey = false; save();
@@ -1404,7 +1509,8 @@
     app.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-act="me"]')) { e.preventDefault(); e.target.click(); } };
   }
   function toggleChecklist(anchor) {
-    const ex = $('.gs-pop'); if (ex) { ex.remove(); return; }
+    const ex = $('.gs-pop:not(.onb-pop)'); if (ex) { ex.remove(); return; }
+    $('.onb-pop')?.remove(); $('[data-act="onb"]')?.setAttribute('aria-expanded', 'false');
     const p = document.createElement('div');
     p.className = 'gs-pop';
     const items = [['Set up your profile and workspace', true], ['Create your first video', S.projects.length > 1], ['Add your logo and colors to Brand kit', false], ['Invite a teammate', false]];

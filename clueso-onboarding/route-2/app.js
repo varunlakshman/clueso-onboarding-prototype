@@ -1,5 +1,5 @@
 /* Clueso onboarding prototype — vanilla JS, hash routes:
-   #/welcome/goals → profile → workspace → ideas → #/home → #/guide/<project> */
+   #/welcome/goals → profile (incl. workspace) → ideas → #/home → #/guide/<project> */
 (() => {
   'use strict';
 
@@ -11,14 +11,14 @@
   const keyFor = n => `clueso-proto-route-${n}`;
   const KEY = keyFor(ROUTE);       // each route keeps its own saved progress
   const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const STEPS = ['goals', 'profile', 'workspace', 'ideas'];
+  const STEPS = ['goals', 'profile', 'ideas']; // workspace name and picture live on the profile step, as in Route 1
   const MCP_URL = 'https://connect.clueso.io/mcp';
 
   /* ---------- state ---------- */
   const fresh = () => ({
     goals: [], first: USER.first, last: USER.last, role: '', avatar: null,
     wsName: `${USER.first}'s Workspace`, wsAvatar: null,
-    survey: true, promo: true, getStarted: true, newOpen: true, sbCollapsed: false,
+    survey: true, promo: true, getStarted: true, onbHidden: false, newOpen: true, sbCollapsed: false,
     editor: null,
     projects: [{ id: 'welcome', name: 'Welcome to Clueso', dur: 72, hue: 0 }],
   });
@@ -351,13 +351,13 @@
     { id: 'translate', t: 'Translate an existing video', d: 'Translate your videos in 40+ languages', ic: 'languages', tint: '#e8954b' },
     { id: 'mcp', t: 'Create from Claude, ChatGPT, or Gemini', d: 'Make videos straight from your AI assistant with the Clueso MCP' },
   ];
+  // The way to start that fits the most goals picked (IDEA_FIT, with the ideas step); ties go to the one fitting
+  // the earliest-picked goal, then to list order. With no goals picked, recording your screen.
   function recommended() {
-    const g = S.goals;
-    if (['demos', 'training', 'sops', 'marketing'].some(x => g.includes(x))) return 'record';
-    if (g.includes('slides')) return 'slides';
-    if (g.includes('translate')) return 'translate';
-    if (g.includes('motion') || g.includes('courses')) return 'prompt';
-    return 'record';
+    const fits = id => S.goals.filter(g => IDEA_FIT[id]?.includes(g));
+    const first = id => S.goals.indexOf(fits(id)[0]);
+    return IDEAS.map(i => i.id).filter(id => fits(id).length)
+      .sort((a, b) => fits(b).length - fits(a).length || first(a) - first(b))[0] || 'record';
   }
   const MCP_PROMPTS = {
     motion: ['Motion graphics', 'Using the Clueso MCP, create a clean, modern motion graphic for the idea I describe below.'],
@@ -377,9 +377,11 @@
   function render() {
     closeModal(true); closeMenu();
     cleanups.forEach(f => f()); cleanups = [];
-    $('.prev-bar')?.remove(); $('.gs-pop')?.remove();
+    $('.prev-bar')?.remove(); $$('.gs-pop').forEach(p => p.remove());
     const r = location.hash.replace(/^#/, '') || '/welcome/goals';
-    const m = r.match(/^\/welcome\/(goals|profile|workspace|ideas)$/);
+    // No separate workspace step any more (e.g. an old link): show the profile step instead.
+    if (r === '/welcome/workspace') { history.replaceState(null, '', '#/welcome/profile'); return render(); }
+    const m = r.match(/^\/welcome\/(goals|profile|ideas)$/);
     app.onclick = app.oninput = app.onchange = app.onkeydown = null;
     if (m) { document.title = 'Clueso Platform'; renderOnboarding(m[1]); }
     else if (r === '/home') { document.title = 'Clueso Platform'; prevStepIdx = -1; renderHome(); }
@@ -423,13 +425,13 @@
             ${routeSwitch()}
           </div>
           <div class="ob-id">
-            ${idx < 3 ? `<button class="link-skip" data-act="skip">Skip</button>` : ''}
+            ${idx < STEPS.length - 1 ? `<button class="link-skip" data-act="skip">Skip</button>` : ''}
             <span class="ob-email">${esc(USER.email)}</span>
             ${userAvatar('sm')}
           </div>
         </header>
         <main class="ob-left"><div class="ob-col enter">
-          <div class="progress" role="progressbar" aria-valuemin="1" aria-valuemax="4" aria-valuenow="${idx + 1}" aria-label="Onboarding progress">
+          <div class="progress" role="progressbar" aria-valuemin="1" aria-valuemax="${STEPS.length}" aria-valuenow="${idx + 1}" aria-label="Onboarding progress">
             ${STEPS.map((_, i) => `<i class="${i < idx || (i === idx && prevStepIdx >= idx) ? 'on' : ''}" data-seg="${i}"></i>`).join('')}
           </div>
           ${V.left()}
@@ -562,6 +564,75 @@
     card.addEventListener('focus', () => { if (card.matches(':focus-visible')) play(); });
     card.addEventListener('blur', () => { if (!card.matches(':hover')) rest(); });
   }
+  /* Once a goal is picked, the right panel turns into a preview of the workspace: each goal adds the
+     tools Clueso sets up for it (they slide in and switch on), and the sidebar lists what it is set up for. */
+  const GOAL_SHORT = { demos: 'Product demos', training: 'Training videos', marketing: 'Marketing videos', sops: 'Step-by-step guides', slides: 'Slide-deck videos', translate: 'Translations', motion: 'Motion graphics', courses: 'Lessons' };
+  const GOAL_TOOLS = { // [tool, icon, what it does]
+    demos: [['Demo templates', 'layout', 'Intros, outros and product frames'], ['Auto-zoom on clicks', 'scan', 'Zooms in wherever you click'], ['AI voiceover', 'mic', 'Natural voices read your script']],
+    training: [['Training templates', 'layout', 'Lesson layouts with callouts'], ['Chapters', 'bars', 'Splits long videos into steps'], ['Narrator voices', 'headphones', 'A friendly, clear narrator']],
+    marketing: [['Launch templates', 'layout', 'Hooks, reveals and end cards'], ['Kinetic text', 'type', 'Animated type that lands on the beat'], ['Brand kit', 'palette', 'Your logo, colours and fonts']],
+    sops: [['Guide export', 'fileText', 'Turns a video into a written guide'], ['Annotated screenshots', 'image', 'Highlights every click'], ['PDF & docs', 'pdf', 'Share guides as PDF or a doc']],
+    slides: [['PPT & PDF import', 'upload', 'Drop in a deck to start'], ['Script from notes', 'file', 'Speaker notes become the script'], ['AI voiceover', 'mic', 'Natural voices read your script']],
+    translate: [['Auto-translate', 'languages', '40+ languages in one click'], ['AI dubbing', 'wand', "Keeps the speaker's voice and timing"], ['Subtitles', 'chat', 'Captions in every language']],
+    motion: [['Prompt to video', 'sparkle', 'Describe it and Clueso animates it'], ['Animated charts', 'bars', 'Numbers that move'], ['Logo reveals', 'image', 'Brand intros in seconds']],
+    courses: [['Lesson templates', 'book', 'Lessons with chapters and recaps'], ['Diagrams', 'spline', 'Draws concepts step by step'], ['Quizzes', 'bulb', 'Checks understanding as you go']],
+  };
+  const listWords = a => a.length < 2 ? (a[0] || '') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
+  const goalTint = id => GOALS.find(g => g.id === id).tint;
+  // `fresh`: picked just now, so its tools slide in and switch on one by one
+  const wsGroup = (id, fresh) => `<section class="wsp-group ${fresh ? 'fresh' : ''}" data-wsg="${id}" style="--tint:${goalTint(id)}">
+      <header class="wsp-gh"><span class="wsp-gic">${icon(GOALS.find(g => g.id === id).ic, 12)}</span><b>${GOAL_SHORT[id]}</b><small>${GOAL_TOOLS[id].length} tools</small></header>
+      ${GOAL_TOOLS[id].map(([t, ic, d], i) => `<div class="wsp-tool" style="--i:${i}"><span class="wsp-tic">${icon(ic, 13)}</span><span class="wsp-tt"><b>${esc(t)}</b><small>${esc(d)}</small></span><span class="wsp-tgl"></span></div>`).join('')}
+    </section>`;
+  const wsNavGoal = id => `<li data-wsn="${id}" style="--tint:${goalTint(id)}"><i></i><span>${GOAL_SHORT[id]}</span></li>`;
+  const workspacePreview = () => `
+    <div class="wsp" aria-hidden="true">
+      <div class="wsp-bar"><i></i><i></i><i></i><img class="wsp-mark" src="${LOGO('mark-solid-darkbg')}" alt=""></div>
+      <div class="wsp-body">
+        <div class="wsp-side">
+          <div class="wsp-ws">${wsAvatar('wsp-av')}<b>${esc(S.wsName)}</b></div>
+          <ul class="wsp-nav"><li class="on">${icon('home', 12)}Home</li><li>${icon('folder', 12)}Projects</li><li>${icon('layout', 12)}Templates</li><li>${icon('palette', 12)}Brand kit</li></ul>
+          <p class="wsp-lbl">Set up for</p>
+          <ul class="wsp-goals">${S.goals.map(wsNavGoal).join('')}</ul>
+        </div>
+        <div class="wsp-main">
+          <p class="wsp-eyebrow">${icon('sparkle', 10)}Set up for you</p>
+          <h3 class="wsp-h">Your tools <span class="wsp-count" data-wsp-count>0</span></h3>
+          <p class="wsp-sub">Added for the videos you'll make. Change them anytime.</p>
+          <div class="wsp-list">${S.goals.map(id => wsGroup(id)).join('')}</div>
+        </div>
+      </div>
+    </div>
+    <p class="sr-only" aria-live="polite" data-wsp-live></p>`;
+  // Keeps the preview in step with S.goals (in the order picked) and scrolls a newly added goal's tools into view.
+  function syncWorkspace(addedId) {
+    const panel = $('.pr-goals'), list = $('.wsp-list'), nav = $('.wsp-goals');
+    if (!panel || !list) return;
+    panel.classList.toggle('has-ws', S.goals.length > 0);
+    $$('.wsp-group:not(.out)', list).forEach(el => {
+      if (S.goals.includes(el.dataset.wsg)) return;
+      el.classList.add('out');
+      el.style.height = el.offsetHeight + 'px';
+      void el.offsetHeight;
+      el.style.height = '0px';
+      setTimeout(() => el.remove(), 320);
+    });
+    $$('[data-wsn]', nav).forEach(el => { if (!S.goals.includes(el.dataset.wsn)) el.remove(); });
+    S.goals.forEach(id => {
+      if (!$(`.wsp-group[data-wsg="${id}"]:not(.out)`, list)) list.insertAdjacentHTML('beforeend', wsGroup(id, true));
+      if (!$(`[data-wsn="${id}"]`, nav)) nav.insertAdjacentHTML('beforeend', wsNavGoal(id));
+    });
+    const tools = new Set(S.goals.flatMap(id => GOAL_TOOLS[id].map(t => t[0])));
+    $('[data-wsp-count]').textContent = tools.size;
+    $('[data-wsp-live]').textContent = S.goals.length ? `Workspace preview: ${tools.size} tools set up for ${listWords(S.goals.map(id => GOAL_SHORT[id].toLowerCase()))}.` : '';
+    const el = addedId && $(`.wsp-group[data-wsg="${addedId}"]:not(.out)`, list);
+    if (!el) return;
+    requestAnimationFrame(() => {
+      const top = el.offsetTop - 4, bottom = el.offsetTop + el.offsetHeight + 24;
+      if (bottom > list.scrollTop + list.clientHeight || top < list.scrollTop)
+        list.scrollTo({ top: Math.max(0, Math.min(top, bottom - list.clientHeight)), behavior: RM ? 'auto' : 'smooth' });
+    });
+  }
   VIEWS.goals = {
     left: () => `
       <h1 class="ob-h1">What brings you here?</h1>
@@ -576,8 +647,9 @@
     right: () => `
       <div class="grain"></div>
       <img class="pr-mark" src="${LOGO('mark-solid-darkbg')}" alt="Clueso">
-      <h2 class="pr-hero">Make<br>something<br>beautiful</h2>`,
-    bind() { $$('.gcard').forEach(clipStill); },
+      <h2 class="pr-hero">Make<br>something<br>beautiful</h2>
+      ${workspacePreview()}`,
+    bind() { $$('.gcard').forEach(clipStill); syncWorkspace(); },
     click(a, e, next) {
       const opt = e.target.closest('[data-goal]');
       if (opt) {
@@ -585,6 +657,7 @@
         S.goals = on ? [...S.goals, id] : S.goals.filter(g => g !== id);
         opt.setAttribute('aria-checked', on); save();
         $('[data-act="next"]').disabled = !S.goals.length;
+        syncWorkspace(on ? id : null);
       }
       if (a === 'next' || a === 'explore') next();
     },
@@ -618,15 +691,19 @@
       <h1 class="ob-h1">Set your profile</h1>
       <p class="ob-sub">Help us personalize your experience, we pre-filled some details for you.</p>
       <div class="ob-body form">
-        <div class="field"><span class="lbl">Profile picture</span>${picRow('user')}</div>
         <div class="row2">
-          <label class="field"><span class="lbl">First name</span><input class="inp" id="fn" value="${esc(S.first)}" autocomplete="given-name"></label>
+          <div class="field"><span class="lbl">Profile picture</span>${picRow('user')}</div>
+          <div class="field"><span class="lbl">Workspace picture</span>${picRow('ws')}</div>
+        </div>
+        <div class="row2">
+          <label class="field" data-req="first"><span class="lbl">First name</span><input class="inp" id="fn" value="${esc(S.first)}" autocomplete="given-name" aria-required="true"></label>
           <label class="field"><span class="lbl">Last name</span><input class="inp" id="ln" value="${esc(S.last)}" autocomplete="family-name"></label>
         </div>
-        <div class="field">
+        <div class="field" data-req="role">
           <span class="lbl" id="role-lbl">Your role</span>
           <button type="button" class="select" id="role" aria-labelledby="role-lbl" aria-haspopup="listbox"><span class="select-val">${esc(S.role || 'Select role')}</span>${chev(14)}</button>
         </div>
+        <label class="field" data-req="ws"><span class="lbl">Workspace name</span><input class="inp" id="wsn" value="${esc(S.wsName)}" maxlength="60" autocomplete="organization" aria-required="true"></label>
       </div>
       <div class="ob-foot"><button class="btn btn-primary block" data-act="next">Looks good, continue</button></div>`,
     right: () => `
@@ -638,16 +715,23 @@
           <span class="badge-hole"></span>${stripes}
           <div class="badge-name"><span data-b-first>${esc(S.first)}</span><span data-b-last>${esc(S.last)}</span></div>
           <div class="badge-role" data-b-role>${esc(S.role)}</div>
+          <div class="badge-ws">${wsAvatar('badge-ws-pic')}<span class="badge-ws-name" data-b-ws>${esc(S.wsName.trim())}</span></div>
           <div class="badge-photo" data-b-photo style="${S.avatar ? `background-image:url(${S.avatar})` : ''}">${S.avatar ? '' : esc(initials(S.first, S.last))}</div>
         </div>
       </div></div>
       <button class="btn btn-sec sm pop show" data-act="confetti">Pop confetti</button>`,
     bind() {
       const nextBtn = $('[data-act="next"]');
-      const check = () => { nextBtn.disabled = !(S.first.trim() && S.role); };
+      // Continue needs a first name, a role and a workspace name; each one still missing gets a pink outline.
+      const check = () => {
+        const pending = { first: !S.first.trim(), role: !S.role, ws: !S.wsName.trim() };
+        Object.entries(pending).forEach(([k, on]) => $(`[data-req="${k}"]`).classList.toggle('pending', on));
+        nextBtn.disabled = Object.values(pending).some(Boolean);
+      };
       check();
       later(() => $('.pop')?.classList.remove('show'), 4500);
       bindPic('user', () => pendulum?.nudge(.5));
+      bindPic('ws', () => pendulum?.nudge(.5)); // refreshAvatars() also updates the badge's workspace picture
       [['fn', 'first', 'b-first'], ['ln', 'last', 'b-last']].forEach(([id, k, b]) => {
         $('#' + id).addEventListener('input', e => {
           S[k] = e.target.value; save();
@@ -660,9 +744,14 @@
         openMenu(btn, ROLES.map(r => ({ label: r, value: r, checked: r === S.role })), it => {
           S.role = it.value; save();
           $('.select-val', btn).textContent = it.value;
-          const rl = $('[data-b-role]'); rl.textContent = it.value; rl.style.animation = 'none'; void rl.offsetWidth; rl.style.animation = '';
+          const rl = $('[data-b-role]'); rl.textContent = S.role; rl.style.animation = 'none'; void rl.offsetWidth; rl.style.animation = '';
           check(); pendulum?.nudge(.9); btn.focus();
         }, { matchWidth: true });
+      });
+      $('#wsn').addEventListener('input', e => {
+        S.wsName = e.target.value; save();
+        $('[data-b-ws]').textContent = S.wsName.trim();
+        refreshAvatars(); check(); pendulum?.nudge(.12);
       });
       pendulum = startPendulum();
     },
@@ -704,42 +793,7 @@
     return { nudge: v => { if (!RM) w += v * (Math.random() < .5 ? -1 : 1); } };
   }
 
-  /* ---- step 3: workspace ---- */
-  VIEWS.workspace = {
-    left: () => `
-      <h1 class="ob-h1">Create your workspace</h1>
-      <p class="ob-sub">This is where you create videos. You can rename it and invite others anytime.</p>
-      <div class="ob-body form">
-        <div class="field"><span class="lbl">Workspace picture</span>${picRow('ws')}</div>
-        <label class="field"><span class="lbl">Workspace name</span><input class="inp" id="wsn" value="${esc(S.wsName)}" maxlength="60"></label>
-      </div>
-      <div class="ob-foot"><button class="btn btn-primary block" data-act="next" ${S.wsName.trim() ? '' : 'disabled'}>Continue</button></div>`,
-    right: () => `
-      <div class="ws-side">
-        <div class="sk-row top"><i class="sk sk-sq"></i><i class="sk sk-bar"></i></div>
-        <div class="ws-bottom">
-          <div class="sk-row"><i class="sk sk-sq"></i><i class="sk sk-bar"></i></div>
-          <div class="ws-switch">${wsAvatar('', true)}<span class="t"><b data-ws-name>${esc(S.wsName)}</b><small>Free plan</small></span></div>
-        </div>
-      </div>
-      <div class="ws-main" aria-hidden="true">
-        <i class="sk sk-pill"></i>
-        <div class="sk-card"><i class="sk top"></i><i class="sk sk-line" style="bottom:22%;width:62%"></i><i class="sk sk-line" style="bottom:10%;width:30%"></i></div>
-        <i class="sk sk-foot"></i>
-      </div>`,
-    bind() {
-      bindPic('ws');
-      $('#wsn').addEventListener('input', e => {
-        S.wsName = e.target.value; save();
-        $$('[data-ws-name]').forEach(n => { n.textContent = S.wsName || 'Untitled workspace'; });
-        refreshAvatars();
-        $('[data-act="next"]').disabled = !S.wsName.trim();
-      });
-    },
-    click(a, e, next) { if (a === 'next') next(); },
-  };
-
-  /* ---- step 4: ideas ---- */
+  /* ---- step 3: ideas ---- */
   const cursorSVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.04 4.69a.5.5 0 0 1 .65-.65l16 6.5a.5.5 0 0 1-.06.95l-6.13 1.58a2 2 0 0 0-1.43 1.43l-1.58 6.13a.5.5 0 0 1-.95.06z" fill="#fff" stroke="#000" stroke-width="1.3" stroke-linejoin="round"/></svg>';
   const TEMPLATES = [
     { t: 'Product Update Announcement', d: 'Announce a feature update with a fast, kinetic teaser. Type slides in, a cursor clicks, and the feature name lands — no recording or narration needed.',
@@ -759,16 +813,43 @@
     { t: 'How Your Heart Pumps Blood', d: 'Teach a concept step by step with illustrated scenes, labels and a friendly narrator.',
       prev: '<div class="tpl-prev tp-heart"><h5>How Your Heart Pumps Blood</h5><svg viewBox="0 0 100 90"><path d="M50 84C20 62 6 46 6 28 6 14 17 5 29 5c9 0 16 5 21 13C55 10 62 5 71 5c12 0 23 9 23 23 0 18-14 34-44 56Z" fill="none" stroke="#a8432f" stroke-width="3"/><path d="M50 18v40M38 34h24" stroke="#a8432f" stroke-width="2" stroke-linecap="round" opacity=".6"/></svg></div>' },
   ];
+  /* AI layer on the last step: a one-line pink note on each way to start that fits the goals picked,
+     written in word by word. The recommended one comes first, then the other fits, then the rest. */
+  const GOAL_WORDS = { demos: 'product demos', training: 'training', marketing: 'marketing videos', sops: 'SOPs', slides: 'slide decks', translate: 'translations', motion: 'motion graphics', courses: 'courses' };
+  const IDEA_FIT = { // idea → the goals it suits
+    record: ['demos', 'training', 'sops', 'marketing', 'courses'],
+    prompt: ['motion', 'courses', 'marketing'],
+    upload: ['demos', 'training', 'sops', 'courses'],
+    slides: ['slides', 'courses', 'training'],
+    translate: ['translate'],
+    mcp: ['motion'],
+  };
+  // "For your training and SOPs" on the recommended one, "Fits your …" on the others; past three goals, "and 2 more"
+  function ideaWhy(id, rec) {
+    const fits = S.goals.filter(g => IDEA_FIT[id]?.includes(g)).map(g => GOAL_WORDS[g]);
+    if (!fits.length) return '';
+    const named = fits.length > 3 ? [fits[0], fits[1], `${fits.length - 2} more`] : fits;
+    return `${rec ? 'For' : 'Fits'} your ${listWords(named)}`;
+  }
   VIEWS.ideas = {
     left: () => {
       const rec = recommended();
+      const why = Object.fromEntries(IDEAS.map(i => [i.id, ideaWhy(i.id, i.id === rec)]));
+      const rank = i => (i.id === rec ? 0 : why[i.id] ? 1 : 2);
+      let at = 350; // ms: each pink line starts once the one before it has been written
+      const aiLine = text => {
+        if (!text) return '';
+        const words = text.split(' '), d = at;
+        at += words.length * 32 + 260;
+        return `<span class="ai-why" style="--d:${d}ms">${icon('sparkle', 11)}<span class="ai-txt">${words.map((w, n) => `<span style="--w:${n}">${esc(w)} </span>`).join('')}</span></span>`;
+      };
       return `
       <h1 class="ob-h1">Let's make your first video</h1>
       <p class="ob-sub">Based on what you want to make, here are a few ways to start. Pick one to continue.</p>
       <div class="ob-body idea-list">
-        ${IDEAS.map(i => `<button type="button" class="idea ${i.id === rec ? 'rec' : ''}" data-idea="${i.id}">
+        ${[...IDEAS].sort((a, b) => rank(a) - rank(b)).map(i => `<button type="button" class="idea ${i.id === rec ? 'rec' : ''}" data-idea="${i.id}">
           ${i.id === 'mcp' ? trio() : `<span class="idea-ic" style="--tint:${i.tint}">${icon(i.ic, 18)}</span>`}
-          <span><span class="idea-t">${i.t}${i.id === rec ? '<span class="rec-badge">Recommended for you</span>' : ''}</span><span class="idea-d">${i.d}</span></span>
+          <span><span class="idea-t">${i.t}${i.id === rec ? '<span class="rec-badge">Recommended for you</span>' : ''}</span><span class="idea-d">${i.d}</span>${aiLine(why[i.id])}</span>
         </button>`).join('')}
       </div>
       <div class="later"><button class="link-later" data-act="later">I'll create a video later</button></div>`;
@@ -1097,6 +1178,108 @@
   const NAV = [['home', 'Home', 'home'], ['projects', 'Projects', 'folder'], ['agent', 'Agent', 'send'], ['chats', 'Chats', 'sparkle'], '-', ['mcp', 'MCP', 'plug'], '-', ['clueprints', 'Clueprints', 'scan'], '-', ['brand', 'Brand kit', 'palette'], ['analytics', 'Analytics', 'bars'], ['settings', 'Settings', 'sliders']];
   const santaHat = '<svg viewBox="0 0 40 30" aria-hidden="true"><path d="M5 22C8 10 17 3 28 5c5 1 8 6 7 12l-5-3c-3-4-9-4-13 0Z" fill="#d93a3a"/><path d="M28 5c5 1 8 6 7 12" fill="none" stroke="#b02a2a" stroke-width="1.2"/><rect x="2" y="19" width="26" height="7" rx="3.5" fill="#f3f3f3"/><circle cx="35" cy="19" r="4" fill="#f3f3f3"/></svg>';
   const tree = (x, s) => `<path transform="translate(${x} ${120 - 110 * s}) scale(${s})" d="M40 0 58 34H49L68 64H56L78 100H2L24 64H12L31 34H22Z"/><rect x="${x + 36 * s}" y="${120 - 10 * s}" width="${8 * s}" height="${10 * s}"/>`;
+  /* "Onboarding" in the sidebar, like "Get started with Clueso": any onboarding question skipped on the
+     way in (Skip, "I'm just exploring") is listed here and can be answered right in its popover. */
+  const ONB_GOALS = [['demos', 'Product demos'], ['training', 'Training'], ['marketing', 'Marketing'], ['sops', 'SOPs'], ['slides', 'Slide decks'], ['translate', 'Translations'], ['motion', 'Motion graphics'], ['courses', 'Courses']];
+  const ONB_QS = [ // [id, question, answered?]
+    ['goals', 'What brings you to Clueso?', () => S.goals.length > 0],
+    ['name', 'Your name', () => !!S.first.trim()],
+    ['role', 'Your role', () => !!S.role],
+    ['ws', 'Workspace name', () => !!S.wsName.trim()],
+  ];
+  const onbLeft = () => ONB_QS.filter(q => !q[2]());
+  const onbBar = () => `${Math.round((ONB_QS.length - onbLeft().length) / ONB_QS.length * 100)}%`;
+  const onbCard = () => (S.onbHidden || !onbLeft().length) ? '' : `<div class="gs onb">
+              <button class="gs-main" data-act="onb" aria-haspopup="dialog" aria-expanded="false">Onboarding<small data-onb-left>${onbLeft().length} left</small><span class="gs-bar"><i style="width:${onbBar()}"></i></span></button>
+              <button class="ib xs" data-act="onb-x" aria-label="Hide onboarding checklist">${icon('x', 13)}</button>
+            </div>`;
+  const onbAnswer = id => ({
+    goals: `<div class="onb-chips">${ONB_GOALS.map(([g, t]) => `<button type="button" class="onb-chip" data-onb-goal="${g}" aria-pressed="false">${t}</button>`).join('')}</div>
+      <button type="button" class="btn btn-primary sm onb-save" data-onb-save="goals" disabled>Save</button>`,
+    role: `<div class="onb-chips">${ROLES.map(r => `<button type="button" class="onb-chip" data-onb-role="${esc(r)}">${esc(r)}</button>`).join('')}</div>`,
+    name: `<input class="onb-in" data-onb-in="name" placeholder="First name" aria-label="First name" autocomplete="given-name">
+      <button type="button" class="btn btn-primary sm onb-save" data-onb-save="name" disabled>Save</button>`,
+    ws: `<input class="onb-in" data-onb-in="ws" placeholder="e.g. Acme Marketing" aria-label="Workspace name">
+      <button type="button" class="btn btn-primary sm onb-save" data-onb-save="ws" disabled>Save</button>`,
+  })[id];
+  // Count and bar on the sidebar card follow the answers given in the popover.
+  function syncOnbCard() {
+    const n = onbLeft().length, left = $('[data-onb-left]'), bar = $('.onb .gs-bar i');
+    if (left) left.textContent = n ? `${n} left` : 'All done';
+    if (bar) bar.style.width = onbBar();
+  }
+  function toggleOnboarding(anchor) {
+    if ($('.onb-pop')) { $('.onb-pop').remove(); anchor.setAttribute('aria-expanded', 'false'); return; }
+    $$('.gs-pop').forEach(x => x.remove());
+    const p = document.createElement('div');
+    p.className = 'gs-pop onb-pop';
+    p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Onboarding'); p.tabIndex = -1;
+    p.innerHTML = `<h4>Onboarding</h4><p class="onb-sub">You skipped these on the way in. Answer them here and Clueso sets itself up around you.</p>
+      <ul>${onbLeft().map(([id, q]) => `<li data-onb-q="${id}"><button type="button" class="onb-qh" aria-expanded="false"><i></i><span>${q}</span>${chev(13)}</button><div class="onb-a" hidden>${onbAnswer(id)}</div></li>`).join('')}</ul>`;
+    document.body.appendChild(p);
+    anchor.setAttribute('aria-expanded', 'true');
+    const r = anchor.getBoundingClientRect(); // opens upwards from the card and grows upwards as a question opens
+    Object.assign(p.style, { left: r.left + 'px', bottom: Math.max(8, innerHeight - r.top + 10) + 'px' });
+    const close = focus => { p.remove(); anchor.setAttribute('aria-expanded', 'false'); document.removeEventListener('mousedown', off); if (focus) anchor.focus(); };
+    const off = e => { if (!p.contains(e.target) && !anchor.contains(e.target)) close(); };
+    setTimeout(() => document.addEventListener('mousedown', off), 0);
+    cleanups.push(() => document.removeEventListener('mousedown', off));
+    $('.onb-qh', p)?.focus({ preventScroll: true });
+
+    const picked = new Set(); // goals, in the order picked
+    const answered = li => {
+      if (li.classList.contains('done')) return;
+      save(); refreshAvatars(); syncOnbCard();
+      const qh = $('.onb-qh', li);
+      li.classList.add('done'); qh.disabled = true; qh.setAttribute('aria-expanded', 'false');
+      $('i', qh).innerHTML = icon('check', 11); $('.onb-a', li).hidden = true;
+      p.focus({ preventScroll: true });
+      setTimeout(() => { // the answered question folds away
+        li.style.height = li.offsetHeight + 'px'; li.classList.add('gone'); void li.offsetHeight; li.style.height = '0px';
+        setTimeout(() => {
+          li.remove();
+          if (onbLeft().length) { $('.onb-qh', p)?.focus({ preventScroll: true }); return; }
+          p.innerHTML = `<p class="onb-all">${icon('sparkle', 13)}All answered. Clueso is set up for you.</p>`;
+          setTimeout(() => {
+            close();
+            const card = $('.onb'); if (!card) return;
+            card.classList.add('out'); setTimeout(() => { card.remove(); $('.gs-main')?.focus({ preventScroll: true }); }, 300);
+          }, 1400);
+        }, 320);
+      }, 600);
+    };
+    const commit = id => {
+      if (id === 'goals') S.goals = [...picked];
+      if (id === 'name') S.first = $('[data-onb-in="name"]', p).value.trim();
+      if (id === 'ws') { S.wsName = $('[data-onb-in="ws"]', p).value.trim(); const b = $('.ws-btn .t b'); if (b) b.textContent = S.wsName; }
+      answered($(`li[data-onb-q="${id}"]`, p));
+    };
+    p.onclick = e => {
+      const qh = e.target.closest('.onb-qh');
+      if (qh) { // one question open at a time
+        const opening = qh.getAttribute('aria-expanded') !== 'true';
+        $$('li[data-onb-q]', p).forEach(li => { $('.onb-qh', li).setAttribute('aria-expanded', 'false'); $('.onb-a', li).hidden = true; });
+        if (opening) { qh.setAttribute('aria-expanded', 'true'); const a = qh.nextElementSibling; a.hidden = false; $('input, button', a)?.focus({ preventScroll: true }); }
+        return;
+      }
+      const g = e.target.closest('[data-onb-goal]');
+      if (g) {
+        const id = g.dataset.onbGoal;
+        if (picked.has(id)) picked.delete(id); else picked.add(id);
+        g.setAttribute('aria-pressed', picked.has(id)); $('[data-onb-save="goals"]', p).disabled = !picked.size;
+        return;
+      }
+      const role = e.target.closest('[data-onb-role]');
+      if (role) { S.role = role.dataset.onbRole; role.setAttribute('aria-pressed', 'true'); answered(role.closest('li')); return; }
+      const s = e.target.closest('[data-onb-save]');
+      if (s && !s.disabled) commit(s.dataset.onbSave);
+    };
+    p.oninput = e => { const i = e.target.closest('[data-onb-in]'); if (i) $(`[data-onb-save="${i.dataset.onbIn}"]`, p).disabled = !i.value.trim(); };
+    p.onkeydown = e => {
+      if (e.key === 'Escape') { e.stopPropagation(); close(true); }
+      else if (e.key === 'Enter' && e.target.matches('[data-onb-in]') && e.target.value.trim()) commit(e.target.dataset.onbIn);
+    };
+  }
   function renderHome() {
     const projCard = p => `<button class="proj" data-proj="${p.id}">
       <div class="proj-th" style="--h:${p.hue}deg"><img src="${LOGO('mark-neutral-darkbg')}" alt=""><span>${esc(p.name)}</span><em>${fmtTime(p.dur)}</em></div>
@@ -1116,6 +1299,7 @@
             </div>
           </div>
           <div class="sb-bottom">
+            ${onbCard()}
             ${S.getStarted ? `<div class="gs"><button class="gs-main" data-act="gs">Get started with Clueso<span class="gs-bar"><i></i></span></button><button class="ib xs" data-act="gs-x" aria-label="Hide checklist">${icon('x', 13)}</button></div>` : ''}
             <div class="plan"><b>Get more out of Clueso</b><span>You are on the free plan</span><div class="plan-mins"><b>0 mins</b> / 10 mins</div><div class="plan-bar"></div><button class="btn" data-act="upgrade">Upgrade</button></div>
             <button class="ws-btn" data-act="ws">${wsAvatar('', true)}<span class="t"><b>${esc(S.wsName)}</b><small>Free trial</small></span>${icon('chevronsUpDown', 14)}</button>
@@ -1234,6 +1418,8 @@
         case 'whatsnew': toast('Playing “Clueso AI V2”…'); break;
         case 'gs-x': S.getStarted = false; save(); $('.gs').remove(); $('.gs-pop')?.remove(); break;
         case 'gs': toggleChecklist(el); break;
+        case 'onb': toggleOnboarding(el); break;
+        case 'onb-x': S.onbHidden = true; save(); $('.onb').remove(); $('.onb-pop')?.remove(); break;
         case 'sv-dismiss': case 'sv-done': {
           const n = $$('.survey input:checked').length;
           S.survey = false; save();
@@ -1246,7 +1432,8 @@
     app.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-act="me"]')) { e.preventDefault(); e.target.click(); } };
   }
   function toggleChecklist(anchor) {
-    const ex = $('.gs-pop'); if (ex) { ex.remove(); return; }
+    const ex = $('.gs-pop:not(.onb-pop)'); if (ex) { ex.remove(); return; }
+    $('.onb-pop')?.remove(); $('[data-act="onb"]')?.setAttribute('aria-expanded', 'false');
     const p = document.createElement('div');
     p.className = 'gs-pop';
     const items = [['Set up your profile and workspace', true], ['Create your first video', S.projects.length > 1], ['Add your logo and colors to Brand kit', false], ['Invite a teammate', false]];
