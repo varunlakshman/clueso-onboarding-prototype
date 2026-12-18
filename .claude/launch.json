@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "clueso-onboarding",
+      "runtimeExecutable": "/usr/bin/ruby",
+      "runtimeArgs": [".claude/serve-prototype.rb", "clueso-onboarding", "4173"],
+      "port": 4173
+    }
+  ]
+}
